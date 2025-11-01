@@ -1,0 +1,16 @@
+/*
+ * fsm_handle.h
+ *
+ *  Created on: Nov 1, 2025
+ *      Author: Sang
+ */
+
+#ifndef INC_FSM_HANDLE_H_
+#define INC_FSM_HANDLE_H_
+
+
+#include <global_value.h>
+
+void fsm_handle();
+
+#endif /* INC_FSM_HANDLE_H_ */

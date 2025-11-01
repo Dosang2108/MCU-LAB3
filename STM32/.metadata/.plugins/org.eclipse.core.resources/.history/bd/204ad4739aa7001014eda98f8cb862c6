@@ -1,0 +1,13 @@
+/*
+ * button.c
+ *
+ *  Created on: Oct 13, 2025
+ *      Author: Sang
+ */
+
+#include "button.h"
+
+int button_buffer[3] = {0, 0, 0};
+
+GPIO_TypeDef *B
+

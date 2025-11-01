@@ -1,0 +1,141 @@
+/*
+ * fsm_manual.c  — phiên bản auto-return về MODE_1 sau khi SET
+ *  Created on: Oct 12, 2025
+ *      Author: Sang
+ */
+
+#include "fsm_manual.h"
+#include "global_value.h"
+
+// Chuẩn hóa thời gian để khỏi lệ thuộc tick 10ms
+#ifndef TICK_MS
+#define TICK_MS        10
+#endif
+#define SEC_TICKS      (1000 / TICK_MS)
+#define BLINK_TOGGLE_TICKS (SEC_TICKS/4)   // 0.25s -> 2 Hz
+
+int tempDuration = 0;
+
+// Tiện ích nhỏ
+static inline int clamp_1_99(int v){
+    if (v < 1) return 1;
+    if (v > 99) return 99;
+    return v;
+}
+
+// Quay về MODE_1 ngay sau khi SET (reset blink, reset 2 làn để auto FSM chạy lại)
+static void backToNormal(void){
+    // dừng blink timer (kênh 2 dùng để chớp 2Hz ở mode chỉnh)
+    timerCounter[2] = 0;
+    timer_flag[2]   = 0;
+
+    // đưa LED về trạng thái mặc định để không còn “đọng” mức toggle
+    setTrafficLightDefault(0);
+    setTrafficLightDefault(1);
+
+    // reset 2 làn để fsm_automatic khởi động lại đúng pha an toàn
+    LED_STATE[0] = INIT_STATE;
+    LED_STATE[1] = INIT_STATE;
+
+    MODE = MODE_1;
+}
+
+// Vẫn giữ hàm này để đi tới các mode chỉnh khi bấm BTN1
+void changeMode(int mode){
+    setTrafficLightDefault(0);
+    setTrafficLightDefault(1);
+    MODE = mode;
+    setTimer(2, BLINK_TOGGLE_TICKS);  // chớp 2 Hz ở mode chỉnh
+}
+
+// Hiển thị: 2 digit trái là “0X”, 2 digit phải là thời lượng [1..99]
+void displayDuration(int mode, int duration){
+    int d = clamp_1_99(duration);
+    display7SEG(0, 0);
+    display7SEG(1, mode);
+    display7SEG(2, (d / 10) % 10);
+    display7SEG(3, d % 10);
+}
+
+void fsm_manual(){
+    switch(MODE){
+    case MODE_1:
+        fsm_automatic(0);
+        fsm_automatic(1);
+        if (isButtonPressed(0)){           // BTN1: vào Mode 2 để chỉnh ĐỎ
+            tempDuration = RED_DURATION;
+            changeMode(MODE_2);
+        }
+        break;
+
+    case MODE_2:   // chỉnh ĐỎ
+        displayDuration(2, tempDuration);
+
+        if (isButtonPressed(0)){           // BTN1: muốn chuyển tiếp sang chỉnh VÀNG
+            tempDuration = YELLOW_DURATION;
+            changeMode(MODE_3);
+        }
+        if (isButtonPressed(1)){           // BTN2: tăng [1..99]
+            tempDuration++;
+            if (tempDuration > 99) tempDuration = 1;
+        }
+        if (isButtonPressed(2)){           // BTN3: SET và QUAY VỀ MODE_1
+            RED_DURATION = clamp_1_99(tempDuration);
+            backToNormal();
+            break;                         // thoát sớm cho rõ ràng
+        }
+        if (timer_flag[2]){                // chớp 2 Hz đèn đỏ ở 2 làn
+            HAL_GPIO_TogglePin(GPIOA, RED1_Pin);
+            HAL_GPIO_TogglePin(GPIOA, RED2_Pin);
+            setTimer(2, BLINK_TOGGLE_TICKS);
+        }
+        break;
+
+    case MODE_3:   // chỉnh VÀNG
+        displayDuration(3, tempDuration);
+
+        if (isButtonPressed(0)){           // BTN1: sang chỉnh XANH
+            tempDuration = GREEN_DURATION;
+            changeMode(MODE_4);
+        }
+        if (isButtonPressed(1)){           // BTN2: tăng [1..99]
+            tempDuration++;
+            if (tempDuration > 99) tempDuration = 1;
+        }
+        if (isButtonPressed(2)){           // BTN3: SET và QUAY VỀ MODE_1
+            YELLOW_DURATION = clamp_1_99(tempDuration);
+            backToNormal();
+            break;
+        }
+        if (timer_flag[2]){                // chớp 2 Hz đèn vàng
+            HAL_GPIO_TogglePin(GPIOA, YELLOW1_Pin);
+            HAL_GPIO_TogglePin(GPIOA, YELLOW2_Pin);
+            setTimer(2, BLINK_TOGGLE_TICKS);
+        }
+        break;
+
+    case MODE_4:   // chỉnh XANH
+        displayDuration(4, tempDuration);
+
+        if (isButtonPressed(0)){           // BTN1: nếu muốn bỏ, quay lại Mode 1 (giữ code cũ)
+            LED_STATE[0] = INIT_STATE;
+            LED_STATE[1] = INIT_STATE;
+            changeMode(MODE_1);
+        }
+        if (isButtonPressed(1)){           // BTN2: tăng [1..99]
+            tempDuration++;
+            if (tempDuration > 99) tempDuration = 1;
+        }
+        if (isButtonPressed(2)){           // BTN3: SET và QUAY VỀ MODE_1
+            GREEN_DURATION = clamp_1_99(tempDuration);
+            backToNormal();
+            break;
+        }
+        if (timer_flag[2]){                // chớp 2 Hz đèn xanh
+            HAL_GPIO_TogglePin(GPIOA, GREEN1_Pin);
+            HAL_GPIO_TogglePin(GPIOA, GREEN2_Pin);
+            setTimer(2, BLINK_TOGGLE_TICKS);
+        }
+        break;
+    }
+}

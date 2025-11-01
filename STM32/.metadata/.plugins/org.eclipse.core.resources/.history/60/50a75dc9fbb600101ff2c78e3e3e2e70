@@ -1,0 +1,60 @@
+/*
+ * button.c
+ *
+ *  Created on: Oct 13, 2025
+ *      Author: Sang
+ */
+
+#include "button.h"
+
+int button_buffer[4] = {0, 0, 0,0};
+
+GPIO_TypeDef *BUTTON_PORT [4] = {BUTTON1_GPIO_Port, BUTTON2_GPIO_Port, BUTTON3_GPIO_Port, BUTTON4_GPIO_Port};
+
+uint16_t BUTTON_PIN [4] = {BUTTON1_Pin, BUTTON2_Pin, BUTTON3_Pin, BUTTON4_Pin};
+
+int button_Register0 [3] = {NORMAL_STATE, NORMAL_STATE, NORMAL_STATE};
+int button_Register1 [3] = {NORMAL_STATE, NORMAL_STATE, NORMAL_STATE};
+int button_Register2 [3] = {NORMAL_STATE, NORMAL_STATE, NORMAL_STATE};
+int button_Register3 [3] = {NORMAL_STATE, NORMAL_STATE, NORMAL_STATE};
+
+int TimerForKeyPress [3] = {500, 500, 500};
+
+
+int isButtonPressed(int button){
+	if (button_buffer[button] == 1){
+		button_buffer[button] = 0;
+		return 1;
+	}
+	return 0;
+}
+
+void subKeyProcess(int button){
+	button_buffer[button] = 1;
+}
+
+
+void getKeyInput(int button){
+	button_Register0[button] = button_Register1[button];
+	button_Register1[button] = button_Register2[button];
+	button_Register2[button] = HAL_GPIO_ReadPin(BUTTON_PORT[button], BUTTON_PIN[button]);
+	if ((button_Register0[button] == button_Register1[button]) && (button_Register1[button] == button_Register2[button]))
+	{
+		if (button_Register3[button] != button_Register2[button])
+		{
+			button_Register3[button] = button_Register2[button];
+			if (button_Register2[button] == PRESSED_STATE)
+			{
+				subKeyProcess(button);
+				TimerForKeyPress[button] = 500;
+			}
+		}
+		else{
+			TimerForKeyPress[button]--;
+			if (TimerForKeyPress[button] <= 0)
+			{
+				button_Register3[button] = NORMAL_STATE;
+			}
+		}
+	}
+}

@@ -1,0 +1,101 @@
+/*
+ * button.c
+ *
+ *  Created on: Oct 13, 2025
+ *      Author: Sang
+ */
+
+#include "button.h"
+
+#define N_BUTTONS           4
+#define KEY_REPEAT_TICKS    500   // số vòng goi getKeyInput() để bắn lặp
+// #define ENABLE_KEY_REPEAT        // Bật dòng này nếu muốn giữ-nút để bắn lặp
+
+// ===== Biến dùng chung =====
+volatile int button_buffer[N_BUTTONS] = {0}; // nên volatile nếu set trong ISR
+
+GPIO_TypeDef *BUTTON_PORT[N_BUTTONS] = {
+    BUTTON1_GPIO_Port, BUTTON2_GPIO_Port, BUTTON3_GPIO_Port, BUTTON4_GPIO_Port
+};
+
+uint16_t BUTTON_PIN[N_BUTTONS] = {
+    BUTTON1_Pin, BUTTON2_Pin, BUTTON3_Pin, BUTTON4_Pin
+};
+
+// 3 thanh ghi dịch để lọc nhiễu + 1 thanh ghi "ổn định"
+int button_Register0[N_BUTTONS];
+int button_Register1[N_BUTTONS];
+int button_Register2[N_BUTTONS];
+int button_RegisterStable[N_BUTTONS];
+
+// Dùng cho auto-repeat
+int TimerForKeyPress[N_BUTTONS];
+
+// ===== API =====
+int isButtonPressed(int button) {
+    if (button < 0 || button >= N_BUTTONS) return 0;
+    if (button_buffer[button] == 1) {
+        button_buffer[button] = 0;
+        return 1;
+    }
+    return 0;
+}
+
+void subKeyProcess(int button) {
+    button_buffer[button] = 1;
+}
+
+// Gọi một lần khi khởi động
+void button_init(void) {
+    for (int i = 0; i < N_BUTTONS; ++i) {
+        int v = HAL_GPIO_ReadPin(BUTTON_PORT[i], BUTTON_PIN[i]); // NORMAL/PRESSED_STATE
+        button_Register0[i] = v;
+        button_Register1[i] = v;
+        button_Register2[i] = v;
+        button_RegisterStable[i] = v;
+#ifdef ENABLE_KEY_REPEAT
+        TimerForKeyPress[i] = KEY_REPEAT_TICKS;
+#endif
+        button_buffer[i] = 0;
+    }
+}
+
+// Gọi theo chu kỳ đều (vd 10ms) cho từng nút: getKeyInput(0..3)
+void getKeyInput(int button) {
+    if (button < 0 || button >= N_BUTTONS) return;
+
+    button_Register0[button] = button_Register1[button];
+    button_Register1[button] = button_Register2[button];
+    button_Register2[button] = HAL_GPIO_ReadPin(BUTTON_PORT[button], BUTTON_PIN[button]);
+
+    // Ổn định nếu 3 mẫu giống nhau
+    if ((button_Register0[button] == button_Register1[button]) &&
+        (button_Register1[button] == button_Register2[button])) {
+
+        int stable_now = button_Register2[button];
+
+        // Phát hiện cạnh: trạng thái ổn định thay đổi
+        if (button_RegisterStable[button] != stable_now) {
+            button_RegisterStable[button] = stable_now;
+
+            // Chỉ bắn event ở cạnh xuống -> PRESSED_STATE
+            if (stable_now == PRESSED_STATE) {
+                subKeyProcess(button);
+#ifdef ENABLE_KEY_REPEAT
+                TimerForKeyPress[button] = KEY_REPEAT_TICKS;
+#endif
+            }
+        }
+#ifdef ENABLE_KEY_REPEAT
+        else {
+            // Auto-repeat khi vẫn đang giữ PRESSED_STATE
+            if (button_RegisterStable[button] == PRESSED_STATE) {
+                if (--TimerForKeyPress[button] <= 0) {
+                    subKeyProcess(button);                 // bắn thêm event
+                    TimerForKeyPress[button] = KEY_REPEAT_TICKS;
+                }
+            }
+        }
+#endif
+    }
+}
