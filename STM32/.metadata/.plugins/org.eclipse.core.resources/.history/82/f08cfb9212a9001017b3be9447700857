@@ -1,0 +1,95 @@
+/*
+ * fsm_automatic.c
+ */
+#include "fsm_automatic.h"
+#include "global_value.h"
+#include "display_led.h"      // setRed_LED / setGreen_LED / setAmber_LED
+#include "software_timer.h"   // timerCounter[], timer_flag[], setTimer()
+
+#ifndef TICK_MS
+#define TICK_MS        10
+#endif
+#define SEC_TICKS      (1000 / TICK_MS)
+
+static inline int enforced_red_ticks_for_lane(int lane) {
+    // RED tối thiểu để an toàn: GREEN + YELLOW của làn đối diện
+    int other = 1 - lane;
+    int min_red_ticks = (GREEN_DURATION + YELLOW_DURATION) * SEC_TICKS;
+
+    // Tuỳ chọn tôn trọng RED_DURATION như "min red" cho làn chính (lane 0)
+    if (lane == 0) {
+        int user_red_ticks = RED_DURATION * SEC_TICKS;
+        if (user_red_ticks > min_red_ticks) return user_red_ticks;
+    }
+    return min_red_ticks;
+}
+
+void fsm_automatic(int lane){
+    // Cập nhật 7-seg mỗi 1s (dựa trên tick chuẩn hoá)
+    if (timerCounter[lane] > 0 && (timerCounter[lane] % SEC_TICKS == 0)) {
+        int remaining_time = timerCounter[lane] / SEC_TICKS;
+        // tens trước, units sau (đổi lại nếu wiring ngược)
+        display7SEG(lane*2,     (remaining_time / 10) % 10);
+        display7SEG(lane*2 + 1,  remaining_time % 10);
+    }
+
+    switch(LED_STATE[lane]) {
+    case INIT_STATE: {
+        // Khởi tạo đồng bộ cả hai làn 1 lần để tránh xung đột
+        if (LED_STATE[0] == INIT_STATE && LED_STATE[1] == INIT_STATE) {
+            // Làn 0 GREEN trước, làn 1 RED bù
+            LED_STATE[0] = GREEN_STATE;
+            setTimer(0, GREEN_DURATION * SEC_TICKS);
+
+            LED_STATE[1] = RED_STATE;
+            setTimer(1, enforced_red_ticks_for_lane(1));
+        }
+        // Không làm gì thêm, lần gọi kế tiếp sẽ chạy theo state mới
+        break;
+    }
+
+    case RED_STATE: {
+        setRed_LED(lane);
+        if (timer_flag[lane]) {
+            // Lane này sang GREEN
+            LED_STATE[lane] = GREEN_STATE;
+            setTimer(lane, GREEN_DURATION * SEC_TICKS);
+
+            // Làn kia giữ RED (bù cho GREEN+YELLOW của lane này)
+            int other = 1 - lane;
+            LED_STATE[other] = RED_STATE;
+            setTimer(other, enforced_red_ticks_for_lane(other));
+        }
+        break;
+    }
+
+    case GREEN_STATE: {
+        setGreen_LED(lane);
+        if (timer_flag[lane]) {
+            // Sang YELLOW; làn kia vẫn RED
+            LED_STATE[lane] = YELLOW_STATE;
+            setTimer(lane, YELLOW_DURATION * SEC_TICKS);
+        }
+        break;
+    }
+
+    case YELLOW_STATE: {
+        setAmber_LED(lane);
+        if (timer_flag[lane]) {
+            // Lane này sang RED (với thời lượng bù)
+            LED_STATE[lane] = RED_STATE;
+            setTimer(lane, enforced_red_ticks_for_lane(lane));
+
+            // Làn kia bắt đầu GREEN
+            int other = 1 - lane;
+            LED_STATE[other] = GREEN_STATE;
+            setTimer(other, GREEN_DURATION * SEC_TICKS);
+        }
+        break;
+    }
+
+    default:
+        // no-op
+        break;
+    }
+}

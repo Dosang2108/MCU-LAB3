@@ -1,0 +1,119 @@
+
+
+#include "fsm_automatic.h"
+#include "global_value.h"
+#include "software_timer.h"
+#include "display_led.h"
+
+//=== Time base (edit here if you change TIM2 period) =======================
+#ifndef TICK_MS
+#define TICK_MS        10                      // 1 tick = 10 ms (TIM2)
+#endif
+#define SEC_TICKS      (1000 / TICK_MS)        // ticks per second
+#define BLINK_TOGGLE_TICKS (SEC_TICKS/4)       // 2 Hz blink -> toggle every 0.25 s
+
+//=== Small helper: update lane countdown on 7-seg once per second =========
+static inline void update_countdown_7seg(int lane) {
+    // Only refresh when timer aligns to whole-second tick
+    if (timerCounter[lane] > 0 && (timerCounter[lane] % SEC_TICKS) == 0) {
+        int remaining_sec = timerCounter[lane] / SEC_TICKS; // floor
+        // mapping: each lane uses 2 digits: lane*2 (units), lane*2+1 (tens)
+        display7SEG(lane * 2,     remaining_sec % 10);
+        display7SEG(lane * 2 + 1, (remaining_sec / 10) % 10);
+    }
+}
+
+//=== One-time init guard ====================================================
+static int initialized = 0;
+
+// Put both lanes into a consistent starting phase:
+// Lane 0 = GREEN, Lane 1 = RED (for A's GREEN+YELLOW)
+static inline void init_two_way_phases(void) {
+    setTrafficLightDefault(0);
+    setTrafficLightDefault(1);
+
+    LED_STATE[0] = GREEN_STATE;
+    setTimer(0, GREEN_DURATION * SEC_TICKS);
+
+    LED_STATE[1] = RED_STATE;
+    setTimer(1, (GREEN_DURATION + YELLOW_DURATION) * SEC_TICKS);
+
+    initialized = 1;
+}
+
+void fsm_automatic(int lane) {
+    // Initialize once (let lane 0 do it)
+    if (!initialized) {
+        if (lane == 0) {
+            init_two_way_phases();
+        } else {
+            return;
+        }
+    }
+
+    // Update per-lane countdown every whole second
+    update_countdown_7seg(lane);
+
+    // Apply outputs for the current lane
+    switch (LED_STATE[lane]) {
+        case INIT_STATE:
+            // Should not happen after init_two_way_phases(); keep safe fallback
+            setTrafficLightDefault(lane);
+            break;
+
+        case RED_STATE:
+            setRed_LED(lane);
+            break;
+
+        case GREEN_STATE:
+            setGreen_LED(lane);
+            break;
+
+        case YELLOW_STATE:
+            setAmber_LED(lane);
+            break;
+
+        default:
+            break;
+    }
+    if (lane != 0) return;
+
+    switch (LED_STATE[0]) {
+        case GREEN_STATE:
+            // A is GREEN, B must be RED (timer for B already covers GREEN+YELLOW of A)
+            if (timer_flag[0]) {
+                // A: GREEN -> YELLOW
+                LED_STATE[0] = YELLOW_STATE;
+                setTimer(0, YELLOW_DURATION * SEC_TICKS);
+                // B: keep RED, no change to its timer here
+            }
+            break;
+
+        case YELLOW_STATE:
+            if (timer_flag[0]) {
+                // A: YELLOW -> RED (for duration of B's GREEN+YELLOW)
+                LED_STATE[0] = RED_STATE;
+                setTimer(0, (GREEN_DURATION + YELLOW_DURATION) * SEC_TICKS);
+
+                // B: RED -> GREEN
+                LED_STATE[1] = GREEN_STATE;
+                setTimer(1, GREEN_DURATION * SEC_TICKS);
+            }
+            break;
+
+        case RED_STATE:
+            if (timer_flag[0]) {
+                // A: RED -> GREEN
+                LED_STATE[0] = GREEN_STATE;
+                setTimer(0, GREEN_DURATION * SEC_TICKS);
+
+                // B: GREEN/YELLOW just finished -> B returns to RED (for A's GREEN+YELLOW)
+                LED_STATE[1] = RED_STATE;
+                setTimer(1, (GREEN_DURATION + YELLOW_DURATION) * SEC_TICKS);
+            }
+            break;
+
+        default:
+            break;
+    }
+}

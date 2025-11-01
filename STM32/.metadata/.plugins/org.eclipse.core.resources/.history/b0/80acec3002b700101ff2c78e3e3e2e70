@@ -1,0 +1,16 @@
+/*
+ * fsm_automatic.h
+ *
+ *  Created on: Oct 12, 2025
+ *      Author: Sang
+ */
+
+#ifndef INC_FSM_AUTOMATIC_H_
+#define INC_FSM_AUTOMATIC_H_
+
+#include "global_value.h"
+#include "fsm_manual.h"
+void fsm_automatic(int lane);
+
+
+#endif /* INC_FSM_AUTOMATIC_H_ */
